@@ -1,0 +1,372 @@
+package ${packageName}.service.impl;
+
+import java.util.List;
+
+import com.ruoyi.common.utils.DateUtils;
+import com.ruoyi.common.utils.SecurityUtils;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.stereotype.Service;
+#if($table.subTables.size() > 0)
+import java.util.ArrayList;
+import java.util.Map;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.stream.Collectors;
+import java.util.function.Function;
+import com.ruoyi.common.utils.StringUtils;
+import org.springframework.transaction.annotation.Transactional;
+#foreach($subTable in $table.subTables)
+#if($subTable.className == 'SysUser')
+import com.ruoyi.common.core.domain.entity.SysUser;
+#else
+import ${subTable.packageName}.domain.${subTable.className};
+import ${subTable.packageName}.service.I${subTable.className}Service;
+#end
+#end
+#end
+import ${packageName}.mapper.${ClassName}Mapper;
+import ${packageName}.domain.${ClassName};
+import ${packageName}.service.I${ClassName}Service;
+
+/**
+ * ${functionName}Service业务层处理
+ *
+ * @author ${author}
+ * @date ${datetime}
+ */
+@Service
+public class ${ClassName}ServiceImpl implements I${ClassName}Service
+{
+
+    @Autowired
+    private ${ClassName}Mapper ${className}Mapper;
+
+#foreach($subTable in $table.subTables)
+#set($tmp_subclassName = ${subTable.className.substring(0,1).toLowerCase()} + ${subTable.className.substring(1)})
+    @Autowired
+    private I${subTable.className}Service ${tmp_subclassName}Service;
+
+#end
+    /**
+     * 查询${functionName}
+     *
+     * @param ${pkColumn.javaField} ${functionName}主键
+     * @return ${functionName}
+     */
+    @Override
+    public ${ClassName} select${ClassName}By${pkColumn.capJavaField}(${pkColumn.javaType} ${pkColumn.javaField})
+    {
+#if($table.subTables.size() > 0)
+        ${ClassName} ${className} = ${className}Mapper.select${ClassName}By${pkColumn.capJavaField}(${pkColumn.javaField});
+        ${subClassName} ${subclassName} = new ${subClassName}();
+        ${subclassName}.set${subTableFkClassName}(${pkColumn.javaField});
+        ${className}.set${subClassName}List(${subclassName}Service.select${subClassName}List(${subclassName}));
+        return ${className};
+#else
+        return ${className}Mapper.select${ClassName}By${pkColumn.capJavaField}(${pkColumn.javaField});
+#end
+    }
+
+    /**
+     * 查询${functionName}列表
+     *
+     * @param ${className} ${functionName}
+     * @return ${functionName}
+     */
+    @Override
+    public List<${ClassName}> select${ClassName}List(${ClassName} ${className})
+    {
+        return ${className}Mapper.select${ClassName}List(${className});
+    }
+
+    /**
+     * 新增${functionName}
+     *
+     * @param ${className} ${functionName}
+     * @return 结果
+     */
+#if($table.sub && $isOpenUpdateSubTable == "1")
+    @Transactional
+#end
+    @Override
+    public int insert${ClassName}(${ClassName} ${className})
+    {
+#foreach ($column in $columns)
+#if($column.javaField == 'createTime')
+        ${className}.setCreateTime(DateUtils.getNowDate());
+#end
+#end
+#if($table.subTables.size() > 0 && $isOpenUpdateSubTable == "1")
+        int rows = ${className}Mapper.insert${ClassName}(${className});
+    #foreach($subTable in $table.subTables)
+        insert${subTable.className}(${className});
+    #end
+        return rows;
+#else
+        return ${className}Mapper.insert${ClassName}(${className});
+#end
+    }
+
+    /**
+     * 批量新增${functionName}
+     *
+     * @param ${className}List ${functionName}列表
+     * @return 结果
+     */
+    @Override
+    public int batch${ClassName}(List<${ClassName}> ${className}List) {
+        return ${className}Mapper.batch${ClassName}(${className}List);
+    }
+
+    /**
+     * 修改${functionName}
+     *
+     * @param ${className} ${functionName}
+     * @return 结果
+     */
+    @Override
+    public int update${ClassName}(${ClassName} ${className})
+    {
+#foreach ($column in $columns)
+#if($column.javaField == 'updateTime')
+        ${className}.setUpdateTime(DateUtils.getNowDate());
+#end
+#if($column.javaField == 'updateBy')
+        ${className}.setUpdateBy(SecurityUtils.getUsername());
+#end
+#end
+        return ${className}Mapper.update${ClassName}(${className});
+    }
+#if($table.sub && $isOpenUpdateSubTable == "1")
+
+    /**
+     * 增量修改${functionName}
+     *
+     * @param ${className} ${functionName}
+     * @return 结果
+     */
+    @Transactional
+    @Override
+    public int update${ClassName}WithDetails(${ClassName} ${className})
+    {
+        ${pkColumn.javaType} ${pkColumn.javaField} = ${className}.get${pkColumn.capJavaField}();
+#foreach ($column in $columns)
+#if($column.javaField == 'updateTime')
+        ${className}.setUpdateTime(DateUtils.getNowDate());
+#end
+#if($column.javaField == 'updateBy')
+        ${className}.setUpdateBy(SecurityUtils.getUsername());
+#end
+#end
+        // 获取当前数据库中的子表记录（按主键 map）
+        ${subClassName} tmp_${subclassName} = new ${subClassName}();
+        tmp_${subclassName}.set${subTableFkClassName}(${pkColumn.javaField});
+        List<${subClassName}> dbSubList = ${subclassName}Service.select${subClassName}List(tmp_${subclassName});
+        Map<${subPkColumn.javaType}, ${subClassName}> dbSubMap = dbSubList.stream().collect(Collectors.toMap(${subClassName}::get${subPkColumn.capJavaField}, Function.identity()));
+        // 分类前端传入的子列表
+        List<${subClassName}> toInsert = new ArrayList<>();
+        List<${subClassName}> toUpdate = new ArrayList<>();
+        Set<${subPkColumn.javaType}> inputIds = new HashSet<>();
+        for (${subClassName} ${subclassName} : ${className}.get${subClassName}List()) {
+            if (${subclassName}.get${subPkColumn.capJavaField}() == null || ${subclassName}.get${subPkColumn.capJavaField}() <= 0L) {
+                ${subclassName}.set${subTableFkClassName}(${pkColumn.javaField});
+#foreach ($column in $subTable.columns)
+#if($column.javaField == 'createTime')
+                ${subclassName}.setCreateTime(DateUtils.getNowDate());
+#end
+#if($subLogicalDeleteColumnName && $subLogicalDeleteColumnName.trim().length() > 0 && $column.columnName == $subLogicalDeleteColumnName)
+                ${subclassName}.set${column.capJavaField}(0L);
+#end
+#end
+                toInsert.add(${subclassName});
+            } else {
+#foreach ($column in $subTable.columns)
+#if($column.javaField == 'updateTime')
+                ${subclassName}.setUpdateTime(DateUtils.getNowDate());
+#end
+#if($column.javaField == 'updateBy')
+                ${subclassName}.setUpdateBy(SecurityUtils.getUsername());
+#end
+#end
+                toUpdate.add(${subclassName});
+                inputIds.add(${subclassName}.get${subPkColumn.capJavaField}());
+            }
+        }
+        // 找出需要删除的（db 有，input 没有）
+        List<${subPkColumn.javaType}> toDelete = dbSubMap.keySet().stream().filter(id -> !inputIds.contains(id)).collect(Collectors.toList());
+        // 执行操作
+        if (!toInsert.isEmpty()) {
+            // 这里可以直接调用${subclassName}Service的方法而不调用当前的insert${subclassName}重复设置外键关联
+            ${subclassName}Service.batch${subClassName}(toInsert);
+        }
+        if (!toUpdate.isEmpty()) {
+            for (${subClassName} ${subclassName} : toUpdate) {
+                ${subclassName}Service.update${subClassName}(${subclassName});
+            }
+        }
+        if (!toDelete.isEmpty()) {
+            ${subclassName}Service.delete${subClassName}By${subPkColumn.capJavaField}s(toDelete.toArray(new ${subPkColumn.javaType}[0]));
+        }
+        return ${className}Mapper.update${ClassName}(${className});
+    }
+#end
+
+    /**
+     * 批量删除${functionName}
+     *
+     * @param ${pkColumn.javaField}s 需要删除的${functionName}主键
+     * @return 结果
+     */
+#if($table.subTables.size() > 0 && $isOpenUpdateSubTable == "1")
+    @Transactional
+#end
+    @Override
+    public int delete${ClassName}By${pkColumn.capJavaField}s(${pkColumn.javaType}[] ${pkColumn.javaField}s)
+    {
+#if($isOpenUpdateSubTable == "1")
+#foreach($subTable in $table.subTables)
+#set($tmp_subclassName = ${subTable.className.substring(0,1).toLowerCase()} + ${subTable.className.substring(1)})
+#set($tmp_subTableFkClassName = "")
+#foreach($col in $subTable.columns)
+ #if($col.columnName == $subTable.subTableFkName)
+  #set($tmp_subTableFkClassName = $col.capJavaField)
+ #end
+#end
+#if($tmp_subTableFkClassName == "")
+ #if($subTable.subTableFkName && $subTable.subTableFkName.length() > 0)
+  #set($tmp_subTableFkClassName = $subTable.subTableFkName.substring(0,1).toUpperCase() + $subTable.subTableFkName.substring(1))
+ #else
+  #set($tmp_subTableFkClassName = "UnknownForeignKey")
+ #end
+#end
+        ${tmp_subclassName}Service.delete${subTable.className}By${tmp_subTableFkClassName}s(${pkColumn.javaField}s);
+#end
+#end
+        return ${className}Mapper.delete${ClassName}By${pkColumn.capJavaField}s(${pkColumn.javaField}s);
+    }
+
+    /**
+     * 删除${functionName}信息
+     *
+     * @param ${pkColumn.javaField} ${functionName}主键
+     * @return 结果
+     */
+#if($table.subTables.size() > 0 && $isOpenUpdateSubTable == "1")
+    @Transactional
+#end
+    @Override
+    public int delete${ClassName}By${pkColumn.capJavaField}(${pkColumn.javaType} ${pkColumn.javaField})
+    {
+#if($isOpenUpdateSubTable == "1")
+#foreach($subTable in $table.subTables)
+#set($tmp_subclassName = ${subTable.className.substring(0,1).toLowerCase()} + ${subTable.className.substring(1)})
+#set($tmp_subTableFkClassName = "")
+#foreach($col in $subTable.columns)
+ #if($col.columnName == $subTable.subTableFkName)
+  #set($tmp_subTableFkClassName = $col.capJavaField)
+ #end
+#end
+#if($tmp_subTableFkClassName == "")
+ #if($subTable.subTableFkName && $subTable.subTableFkName.length() > 0)
+  #set($tmp_subTableFkClassName = $subTable.subTableFkName.substring(0,1).toUpperCase() + $subTable.subTableFkName.substring(1))
+ #else
+  #set($tmp_subTableFkClassName = "UnknownForeignKey")
+ #end
+#end
+        ${tmp_subclassName}Service.delete${subTable.className}By${tmp_subTableFkClassName}(${pkColumn.javaField});
+#end
+#end
+        return ${className}Mapper.delete${ClassName}By${pkColumn.capJavaField}(${pkColumn.javaField});
+    }
+#if($isOpenUpdateSubTable == "1")
+#foreach($subTable in $table.subTables)
+#set($tmp_subclassName = ${subTable.className.substring(0,1).toLowerCase()} + ${subTable.className.substring(1)})
+#set($tmp_subTableFkClassName = "")
+#foreach($col in $subTable.columns)
+ #if($col.columnName == $subTable.subTableFkName)
+  #set($tmp_subTableFkClassName = $col.capJavaField)
+ #end
+#end
+#if($tmp_subTableFkClassName == "")
+ #if($subTable.subTableFkName && $subTable.subTableFkName.length() > 0)
+  #set($tmp_subTableFkClassName = $subTable.subTableFkName.substring(0,1).toUpperCase() + $subTable.subTableFkName.substring(1))
+ #else
+  #set($tmp_subTableFkClassName = "UnknownForeignKey")
+ #end
+#end
+
+    /**
+     * 新增${subTable.functionName}信息
+     *
+     * @param ${className} ${functionName}对象
+     */
+    public void insert${subTable.className}(${ClassName} ${className})
+    {
+        List<${subTable.className}> ${tmp_subclassName}List = ${className}.get${subTable.className}List();
+        ${pkColumn.javaType} ${pkColumn.javaField} = ${className}.get${pkColumn.capJavaField}();
+        if (StringUtils.isNotNull(${tmp_subclassName}List))
+        {
+            List<${subTable.className}> list = new ArrayList<${subTable.className}>();
+            for (${subTable.className} ${tmp_subclassName} : ${tmp_subclassName}List)
+            {
+                ${tmp_subclassName}.set${tmp_subTableFkClassName}(${pkColumn.javaField});
+#foreach ($column in $subTable.columns)
+#if($column.javaField == 'createTime')
+                ${tmp_subclassName}.setCreateTime(DateUtils.getNowDate());
+#end
+#if($subTable.logicalDeleteColumnName && $subTable.logicalDeleteColumnName.trim().length() > 0 && $column.columnName == $subTable.logicalDeleteColumnName)
+#if($column.javaType == 'Integer')
+                ${tmp_subclassName}.set${column.capJavaField}(0);
+#elseif($column.javaType == 'Long')
+                ${tmp_subclassName}.set${column.capJavaField}(0L);
+#elseif($column.javaType == 'String')
+                ${tmp_subclassName}.set${column.capJavaField}("0");
+#else
+                ${tmp_subclassName}.set${column.capJavaField}(0);
+#end
+#end
+#end
+                list.add(${tmp_subclassName});
+            }
+            if (list.size() > 0)
+            {
+                ${tmp_subclassName}Service.batch${subTable.className}(list);
+            }
+        }
+    }
+## 用来提供方法给父表关联的serviceiml调用删除方法
+#end
+#end
+#if($parentTables && $parentTables.size() > 0)
+#set($temp_generatedFkColumns = [])
+#foreach($parent in $parentTables)
+#set($temp_fkColumn = "")
+#foreach($column in $columns)
+#if($column.columnName == $parent.parentTableFkName)
+#set($temp_fkColumn = $column)
+#end
+#end
+#if($temp_fkColumn && $temp_fkColumn != "" && !$temp_generatedFkColumns.contains($temp_fkColumn.columnName))
+#set($addResult = $temp_generatedFkColumns.add($temp_fkColumn.columnName))
+
+    /**
+     * 根据${parent.parentTable.functionName}主键批量删除${functionName}
+     */
+    @Override
+    public int delete${ClassName}By${temp_fkColumn.capJavaField}s(${temp_fkColumn.javaType}[] ${temp_fkColumn.javaField}s)
+    {
+        return ${className}Mapper.delete${ClassName}By${temp_fkColumn.capJavaField}s(${temp_fkColumn.javaField}s);
+    }
+
+    /**
+     * 根据${parent.parentTable.functionName}主键删除${functionName}
+     */
+    @Override
+    public int delete${ClassName}By${temp_fkColumn.capJavaField}(${temp_fkColumn.javaType} ${temp_fkColumn.javaField})
+    {
+        return ${className}Mapper.delete${ClassName}By${temp_fkColumn.capJavaField}(${temp_fkColumn.javaField});
+    }
+#end
+#end
+#end
+}

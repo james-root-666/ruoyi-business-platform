@@ -1,0 +1,1140 @@
+<template>
+  <div class="app-container">
+    <el-form :model="queryParams" ref="queryRef" :inline="true" v-show="showSearch" label-width="68px">
+#foreach($column in $columns)
+#if($column.query)
+#set($tmp_AttrName=$column.javaField.substring(0,1).toUpperCase() + ${column.javaField.substring(1)})
+#set($tmp_parentheseIndex=$column.columnComment.indexOf("（"))
+#if($tmp_parentheseIndex != -1)
+#set($tmp_comment=$column.columnComment.substring(0, $tmp_parentheseIndex))
+#else
+#set($tmp_comment=$column.columnComment)
+#end
+#set($tmp_parentColumn = false)
+#foreach($parent in $parentTables)
+#if($column.columnName == $parent.parentTableFkName || $column.javaField == $parent.parentTableFkName)
+#set($tmp_parentColumn = $parent)
+#end
+#end
+#if($tmp_parentColumn && ($column.htmlType == "select" || $column.htmlType == "input"))
+#set($isDynamicSearch = false)
+#if($dynamicSearches)
+  #foreach($ds in $dynamicSearches)
+    #if($ds.getString('subColumn') == $column.columnName || $ds.getString('subColumn') == $column.javaField)
+      #set($isDynamicSearch = true)
+    #end
+  #end
+#end
+#if($isDynamicSearch)
+      <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+        <el-select
+          v-model="queryParams.${column.javaField}"
+          placeholder="输入${tmp_comment}搜索"
+          clearable
+          filterable
+          remote
+          reserve-keyword
+          :remote-method="remoteSearch${tmp_parentColumn.ParentClassName}ForQuery"
+          :loading="${tmp_parentColumn.parentClassName}RemoteLoadingQuery"
+          style="width: 240px"
+        >
+          <el-option
+            v-for="item in query${tmp_parentColumn.ParentClassName}Options"
+            :key="item.${tmp_parentColumn.parentPkColumn.javaField}"
+            :label="item.${tmp_parentColumn.parentTableFkLabelName}"
+            :value="item.${tmp_parentColumn.parentPkColumn.javaField}"
+          />
+        </el-select>
+      </el-form-item>
+#else
+      <el-form-item label="${tmp_parentColumn.parentTable.functionName}" prop="${column.javaField}">
+        <el-select v-model="queryParams.${column.javaField}" placeholder="请选择${tmp_parentColumn.parentTable.functionName}" clearable filterable style="width: 240px">
+          <el-option
+            v-for="item in ${tmp_parentColumn.parentClassName}Options"
+            :key="item.${tmp_parentColumn.parentPkColumn.javaField}"
+            :label="item.${tmp_parentColumn.parentTableFkLabelName}"
+            :value="item.${tmp_parentColumn.parentPkColumn.javaField}"
+          />
+        </el-select>
+      </el-form-item>
+#end
+#elseif($column.htmlType == "input")
+      <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+        <el-input
+          v-model="queryParams.${column.javaField}"
+          placeholder="请输入${tmp_comment}"
+          clearable
+          @keyup.enter="handleQuery"
+        />
+      </el-form-item>
+#elseif(($column.htmlType == "select" || $column.htmlType == "radio") && "" != $column.dictType)
+      <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+        <el-select v-model="queryParams.${column.javaField}" placeholder="请选择${tmp_comment}" clearable>
+          <el-option
+            v-for="dict in ${column.dictType}"
+            :key="dict.value"
+            :label="dict.label"
+            :value="dict.value"
+          />
+        </el-select>
+      </el-form-item>
+#elseif(($column.htmlType == "select" || $column.htmlType == "radio") && $column.dictType)
+      <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+        <el-select v-model="queryParams.${column.javaField}" placeholder="请选择${tmp_comment}" clearable>
+          <el-option label="请选择字典生成" value="" />
+        </el-select>
+      </el-form-item>
+#elseif($column.htmlType == "datetime" && $column.queryType != "BETWEEN")
+      <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+        <el-date-picker clearable
+          v-model="queryParams.${column.javaField}"
+          type="datetime"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          placeholder="请选择${tmp_comment}">
+        </el-date-picker>
+      </el-form-item>
+#elseif($column.htmlType == "datetime" && $column.queryType == "BETWEEN")
+      <el-form-item label="${tmp_comment}" style="width: 308px">
+        <el-date-picker
+          v-model="daterange${tmp_AttrName}"
+          value-format="YYYY-MM-DD HH:mm:ss"
+          type="datetimerange"
+          range-separator="-"
+          start-placeholder="开始日期"
+          end-placeholder="结束日期"
+        ></el-date-picker>
+      </el-form-item>
+#end
+#end
+#end
+      <el-form-item>
+        <el-button type="primary" icon="Search" @click="handleQuery">搜索</el-button>
+        <el-button icon="Refresh" @click="resetQuery">重置</el-button>
+      </el-form-item>
+    </el-form>
+
+    <el-row :gutter="10" class="mb8">
+      <el-col :span="1.5">
+        <el-button
+          type="primary"
+          plain
+          icon="Plus"
+          @click="handleAdd"
+          v-hasPermi="['${permissionPrefix}:add']"
+        >新增</el-button>
+      </el-col>
+      <el-col :span="1.5">
+        <el-button
+          type="success"
+          plain
+          icon="Edit"
+          :disabled="single"
+          @click="handleUpdate"
+          v-hasPermi="['${permissionPrefix}:edit']"
+        >修改</el-button>
+      </el-col>
+      <el-col :span="1.5">
+        <el-button
+          type="danger"
+          plain
+          icon="Delete"
+          :disabled="multiple"
+          @click="handleDelete"
+          v-hasPermi="['${permissionPrefix}:remove']"
+        >删除</el-button>
+      </el-col>
+      <el-col :span="1.5">
+        <el-button
+          type="warning"
+          plain
+          icon="Download"
+          @click="handleExport"
+          v-hasPermi="['${permissionPrefix}:export']"
+        >导出</el-button>
+      </el-col>
+      <right-toolbar v-model:showSearch="showSearch" @queryTable="getList"></right-toolbar>
+    </el-row>
+
+    <el-table v-loading="loading" :data="${businessName}List" @selection-change="handleSelectionChange">
+      <el-table-column type="selection" width="55" align="center" />
+#foreach($column in $columns)
+#set($tmp_parentheseIndex=$column.columnComment.indexOf("（"))
+#if($tmp_parentheseIndex != -1)
+#set($tmp_comment=$column.columnComment.substring(0, $tmp_parentheseIndex))
+#else
+#set($tmp_comment=$column.columnComment)
+#end
+#set($tmp_parentColumn = false)
+#foreach($parent in $parentTables)
+#if($column.columnName == $parent.parentTableFkName || $column.javaField == $parent.parentTableFkName)
+#set($tmp_parentColumn = $parent)
+#end
+#end
+#if($column.list && $column.htmlType == "datetime")
+      <el-table-column label="${tmp_comment}" align="center" prop="${column.javaField}" width="180">
+        <template #default="scope">
+          <span>{{ parseTime(scope.row.${column.javaField}, '{y}-{m}-{d} {h}:{i}:{s}') }}</span>
+        </template>
+      </el-table-column>
+#elseif($column.list && $column.htmlType == "imageUpload")
+      <el-table-column label="${tmp_comment}" align="center" prop="${column.javaField}" width="100">
+        <template #default="scope">
+          <image-preview :src="scope.row.${column.javaField}" :width="50" :height="50"/>
+        </template>
+      </el-table-column>
+#elseif($column.list && $column.htmlType == "ossImageUpload")
+      <el-table-column label="${tmp_comment}" align="center" prop="${column.javaField}" width="100">
+        <template #default="scope">
+          <image-preview :src="scope.row.${column.javaField}" :width="50" :height="50"/>
+        </template>
+      </el-table-column>
+#elseif($column.list && "" != $column.dictType)
+      <el-table-column label="${tmp_comment}" align="center" prop="${column.javaField}">
+        <template #default="scope">
+#if($column.htmlType == "checkbox")
+          <dict-tag :options="${column.dictType}" :value="scope.row.${column.javaField} ? scope.row.${column.javaField}.split(',') : []"/>
+#else
+          <dict-tag :options="${column.dictType}" :value="scope.row.${column.javaField}"/>
+#end
+        </template>
+      </el-table-column>
+
+
+
+#elseif($tmp_parentColumn && $column.list)
+## 使用别名前缀的显示字段名
+#set($tmp_aliasLabelName = $tmp_parentColumn.parentLabelPrefix + $tmp_parentColumn.parentTableFkLabelName.substring(0,1).toUpperCase() + $tmp_parentColumn.parentTableFkLabelName.substring(1))
+      <el-table-column label="${tmp_comment}" align="center" prop="${tmp_aliasLabelName}" />
+#elseif($column.list && "" != $column.javaField)
+      <el-table-column label="${tmp_comment}" align="center" prop="${column.javaField}" />
+#end
+#end
+      <el-table-column label="操作" align="center" class-name="small-padding fixed-width">
+        <template #default="scope">
+          <el-button link type="primary" icon="Edit" @click="handleUpdate(scope.row)" v-hasPermi="['${permissionPrefix}:edit']">修改</el-button>
+          <el-button link type="primary" icon="Delete" @click="handleDelete(scope.row)" v-hasPermi="['${permissionPrefix}:remove']">删除</el-button>
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <pagination
+      v-show="total>0"
+      :total="total"
+      v-model:page="queryParams.pageNum"
+      v-model:limit="queryParams.pageSize"
+      @pagination="getList"
+    />
+
+    <!-- 添加或修改${functionName}对话框 -->
+    <el-dialog :title="title" v-model="open" width="1000px" append-to-body>
+      <el-form ref="${businessName}Ref" :model="form" :rules="rules" label-width="80px">
+#foreach($column in $columns)
+#if($column.insert || $column.edit && !$column.pk)
+#if(($column.usableColumn) || (!$column.superColumn))
+#set($tmp_parentheseIndex=$column.columnComment.indexOf("（"))
+#if($tmp_parentheseIndex != -1)
+#set($tmp_comment=$column.columnComment.substring(0, $tmp_parentheseIndex))
+#else
+#set($tmp_comment=$column.columnComment)
+#end
+#set($tmp_parentColumn = false)
+#foreach($parent in $parentTables)
+#if($column.columnName == $parent.parentTableFkName || $column.javaField == $parent.parentTableFkName)
+#set($tmp_parentColumn = $parent)
+#end
+#end
+#if($table.sub && $subTableFkLabelName && $column.javaField == $subTableFkclassName)
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-select v-model="form.${column.javaField}" placeholder="请选择${tmp_comment}">
+            <el-option
+              v-for="item in ${subclassName}Options"
+              :key="item.${subPkColumn.javaField}"
+              :label="item.${subTableFkLabelName}"
+#if($column.javaType == "Integer" || $column.javaType == "Long")
+              :value="item.${subPkColumn.javaField}"
+#else
+              :value="item.${subPkColumn.javaField}"
+#end
+            ></el-option>
+          </el-select>
+        </el-form-item>
+#elseif($tmp_parentColumn)
+#set($isDynamicSearch = false)
+#if($dynamicSearches)
+  #foreach($ds in $dynamicSearches)
+    #if($ds.getString('subColumn') == $column.columnName || $ds.getString('subColumn') == $column.javaField)
+      #set($isDynamicSearch = true)
+    #end
+  #end
+#end
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+#if($isDynamicSearch)
+          <el-select
+            v-model="form.${column.javaField}"
+            placeholder="输入${tmp_comment}搜索并选择"
+            clearable
+            filterable
+            remote
+            reserve-keyword
+            :remote-method="remoteSearch${tmp_parentColumn.ParentClassName}ForForm"
+            :loading="${tmp_parentColumn.parentClassName}RemoteLoadingForm"
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in form${tmp_parentColumn.ParentClassName}Options"
+              :key="item.${tmp_parentColumn.parentPkColumn.javaField}"
+              :label="item.${tmp_parentColumn.parentTableFkLabelName}"
+              :value="item.${tmp_parentColumn.parentPkColumn.javaField}"
+            ></el-option>
+          </el-select>
+#else
+          <!-- DEBUG_DYNAMIC: size=$!dynamicSearches.size() , content=$!dynamicSearches , colName=$!column.columnName , javaField=$!column.javaField -->
+          <el-select v-model="form.${column.javaField}" placeholder="请选择${tmp_comment}">
+            <el-option
+              v-for="item in ${tmp_parentColumn.parentClassName}Options"
+              :key="item.${tmp_parentColumn.parentPkColumn.javaField}"
+              :label="item.${tmp_parentColumn.parentTableFkLabelName}"
+#if($column.javaType == "Integer" || $column.javaType == "Long")
+              :value="item.${tmp_parentColumn.parentPkColumn.javaField}"
+#else
+              :value="item.${tmp_parentColumn.parentPkColumn.javaField}"
+#end
+            ></el-option>
+          </el-select>
+#end
+        </el-form-item>
+#elseif($column.htmlType == "input")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-input v-model="form.${column.javaField}" placeholder="请输入${tmp_comment}" />
+        </el-form-item>
+#elseif($column.htmlType == "imageUpload")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <image-upload v-model="form.${column.javaField}"/>
+        </el-form-item>
+#elseif($column.htmlType == "fileUpload")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <file-upload v-model="form.${column.javaField}"/>
+        </el-form-item>
+#elseif($column.htmlType == "ossImageUpload")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <oss-image-upload v-model="form.${column.javaField}"/>
+        </el-form-item>
+#elseif($column.htmlType == "ossVideoUpload")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <oss-video-upload v-model="form.${column.javaField}"/>
+        </el-form-item>
+#elseif($column.htmlType == "ossFileUpload")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <oss-file-upload v-model="form.${column.javaField}"/>
+        </el-form-item>
+#elseif($column.htmlType == "editor")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}">
+#end
+          <editor v-model="form.${column.javaField}" :min-height="192"/>
+        </el-form-item>
+#elseif($column.htmlType == "select" && "" != $column.dictType)
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-select v-model="form.${column.javaField}" placeholder="请选择${tmp_comment}">
+            <el-option
+              v-for="dict in ${column.dictType}"
+              :key="dict.value"
+              :label="dict.label"
+#if($column.javaType == "Integer" || $column.javaType == "Long")
+              :value="parseInt(dict.value)"
+#else
+              :value="dict.value"
+#end
+            ></el-option>
+          </el-select>
+        </el-form-item>
+#elseif($column.htmlType == "select" && $column.dictType)
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-select v-model="form.${column.javaField}" placeholder="请选择${tmp_comment}">
+            <el-option label="请选择字典生成" value="" />
+          </el-select>
+        </el-form-item>
+#elseif($column.htmlType == "checkbox" && "" != $column.dictType)
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-checkbox-group v-model="form.${column.javaField}">
+            <el-checkbox
+              v-for="dict in ${column.dictType}"
+              :key="dict.value"
+              :label="dict.value">
+              {{dict.label}}
+            </el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+#elseif($column.htmlType == "checkbox" && $column.dictType)
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-checkbox-group v-model="form.${column.javaField}">
+            <el-checkbox>请选择字典生成</el-checkbox>
+          </el-checkbox-group>
+        </el-form-item>
+#elseif($column.htmlType == "radio" && "" != $column.dictType)
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-radio-group v-model="form.${column.javaField}">
+            <el-radio
+              v-for="dict in ${column.dictType}"
+              :key="dict.value"
+#if($column.javaType == "Integer" || $column.javaType == "Long")
+              :label="parseInt(dict.value)"
+#else
+              :label="dict.value"
+#end
+            >{{dict.label}}</el-radio>
+          </el-radio-group>
+        </el-form-item>
+#elseif($column.htmlType == "radio" && $column.dictType)
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-radio-group v-model="form.${column.javaField}">
+            <el-radio label="1">请选择字典生成</el-radio>
+          </el-radio-group>
+        </el-form-item>
+#elseif($column.htmlType == "datetime")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-date-picker clearable
+            v-model="form.${column.javaField}"
+            type="datetime"
+            value-format="YYYY-MM-DD HH:mm:ss"
+            placeholder="请选择${tmp_comment}">
+          </el-date-picker>
+        </el-form-item>
+#elseif($column.htmlType == "textarea")
+#if($column.insert && $column.edit)
+        <el-form-item label="${tmp_comment}" prop="${column.javaField}">
+#elseif($column.insert)
+        <el-form-item v-show="isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#else
+        <el-form-item v-show="!isInsert" label="${tmp_comment}" prop="${column.javaField}">
+#end
+          <el-input v-model="form.${column.javaField}" type="textarea" placeholder="请输入内容" />
+        </el-form-item>
+#end
+#end
+#end
+#end
+#if($table.sub && $isOpenUpdateSubTable == "1")
+        <el-divider content-position="center">${subTable.functionName}信息</el-divider>
+        <el-row :gutter="10" class="mb8">
+          <el-col :span="1.5">
+            <el-button type="primary" icon="Plus" @click="handleAdd${subClassName}">添加</el-button>
+          </el-col>
+          <el-col :span="1.5">
+            <el-button type="danger" icon="Delete" @click="handleDelete${subClassName}">删除</el-button>
+          </el-col>
+        </el-row>
+        <el-table :data="${subclassName}List" :row-class-name="row${subClassName}Index" @selection-change="handle${subClassName}SelectionChange" ref="${subclassName}">
+          <el-table-column type="selection" width="50" align="center" />
+#foreach($column in $subTable.columns)
+#set($tmp_parentheseIndex=$column.columnComment.indexOf("（"))
+#if($tmp_parentheseIndex != -1)
+#set($tmp_comment=$column.columnComment.substring(0, $tmp_parentheseIndex))
+#else
+#set($tmp_comment=$column.columnComment)
+#end
+#if($column.pk || $column.javaField == ${subTableFkclassName})
+#elseif($column.list && $column.htmlType == "input")
+          <el-table-column label="$tmp_comment" prop="${column.javaField}" width="150">
+            <template #default="scope">
+#if($column.insert || $column.edit)
+#set($tmp_parentColumn = false)
+#foreach($parent in $subTable.parentTables)
+#if($column.columnName == $parent.subTableFkName || $column.javaField == $parent.subTableFkName)
+#set($tmp_parentColumn = $parent)
+#set($tmp_pClassName = ${parent.className.substring(0,1).toLowerCase()} + ${parent.className.substring(1)})
+#set($tmp_LabelField = "")
+#foreach($col in $parent.columns)
+    #if($col.columnName == $parent.subTableFkLabelName) #set($tmp_LabelField = $col.javaField) #end
+#end
+#end
+#end
+#if($tmp_parentColumn)
+              <el-select v-model="scope.row.$column.javaField" placeholder="请选择$tmp_comment">
+                <el-option
+                  v-for="item in ${tmp_pClassName}Options"
+                  :key="item.${tmp_parentColumn.pkColumn.javaField}"
+                  :label="item.${tmp_LabelField}"
+                  :value="item.${tmp_parentColumn.pkColumn.javaField}"
+                ></el-option>
+              </el-select>
+#else
+              <el-input v-model="scope.row.$column.javaField" placeholder="请输入$tmp_comment" />
+#end
+#else
+#set($tmp_parentColumn = false)
+#foreach($parent in $subTable.parentTables)
+#if($column.columnName == $parent.subTableFkName || $column.javaField == $parent.subTableFkName)
+#set($tmp_parentColumn = $parent)
+#set($tmp_pClassName = ${parent.className.substring(0,1).toLowerCase()} + ${parent.className.substring(1)})
+#set($tmp_LabelField = "")
+#foreach($col in $parent.columns)
+    #if($col.columnName == $parent.subTableFkLabelName) #set($tmp_LabelField = $col.javaField) #end
+#end
+#end
+#end
+#if($tmp_parentColumn)
+              <el-select readonly v-model="scope.row.$column.javaField" placeholder="请选择$tmp_comment">
+                <el-option
+                  v-for="item in ${tmp_pClassName}Options"
+                  :key="item.${tmp_parentColumn.pkColumn.javaField}"
+                  :label="item.${tmp_LabelField}"
+                  :value="item.${tmp_parentColumn.pkColumn.javaField}"
+                ></el-option>
+              </el-select>
+#else
+              <el-input readonly v-model="scope.row.$column.javaField" placeholder="请输入$tmp_comment" />
+#end
+#end
+            </template>
+          </el-table-column>
+#elseif($column.list && $column.htmlType == "datetime")
+          <el-table-column label="$tmp_comment" prop="${column.javaField}" width="240">
+            <template #default="scope">
+#if($column.insert || $column.edit)
+              <el-date-picker clearable v-model="scope.row.$column.javaField" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="请选择$tmp_comment" />
+#else
+              <el-date-picker readonly clearable v-model="scope.row.$column.javaField" type="datetime" value-format="YYYY-MM-DD HH:mm:ss" placeholder="请选择$tmp_comment" />
+#end
+            </template>
+          </el-table-column>
+#elseif($column.list && ($column.htmlType == "select" || $column.htmlType == "radio") && "" != $column.dictType)
+          <el-table-column label="$tmp_comment" prop="${column.javaField}" width="150">
+            <template #default="scope">
+#if($column.insert || $column.edit)
+              <el-select v-model="scope.row.$column.javaField" placeholder="请选择$tmp_comment">
+                <el-option
+                    v-for="dict in dict.type.$column.dictType"
+                    :key="dict.value"
+                    :label="dict.label"
+                    :value="dict.value"
+                ></el-option>
+              </el-select>
+#else
+              <el-select readonly v-model="scope.row.$column.javaField" placeholder="请选择$tmp_comment">
+                <el-option
+                    v-for="dict in dict.type.$column.dictType"
+                    :key="dict.value"
+                    :label="dict.label"
+                    :value="dict.value"
+                ></el-option>
+              </el-select>
+#end
+            </template>
+          </el-table-column>
+#elseif($column.list && ($column.htmlType == "select" || $column.htmlType == "radio") && "" == $column.dictType)
+          <el-table-column label="$tmp_comment" prop="${column.javaField}" width="150">
+            <template #default="scope">
+#if($column.insert || $column.edit)
+              <el-select v-model="scope.row.$column.javaField" placeholder="请选择$tmp_comment">
+                <el-option label="请选择字典生成" value="" />
+              </el-select>
+#else
+              <el-select readonly v-model="scope.row.$column.javaField" placeholder="请选择$tmp_comment">
+                <el-option label="请选择字典生成" value="" />
+              </el-select>
+#end
+            </template>
+          </el-table-column>
+#end
+#end
+        </el-table>
+#end
+      </el-form>
+      <template #footer>
+        <div class="dialog-footer">
+          <el-button type="primary" @click="submitForm">确 定</el-button>
+          <el-button @click="cancel">取 消</el-button>
+        </div>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup name="${BusinessName}">
+import { list${BusinessName}, get${BusinessName}, del${BusinessName}, add${BusinessName}, update${BusinessName} } from "@/api/${moduleName}/${businessName}"
+#if($table.sub || $parentTables.size() > 0)
+#set($tmp_importedApis = [])
+#if($table.sub && $subTableFkLabelName)
+#if(!$tmp_importedApis.contains("${subTable.moduleName}/${subTable.businessName}"))
+#set($tmp_subBusinessName = ${subTable.businessName.substring(0,1).toUpperCase()} + ${subTable.businessName.substring(1)})
+import { list${tmp_subBusinessName} as list${subClassName}Select } from "@/api/${subTable.moduleName}/${subTable.businessName}"
+#set($tmp_void = $tmp_importedApis.add("${subTable.moduleName}/${subTable.businessName}"))
+#end
+#end
+#foreach($parent in $parentTables)
+#if(!$tmp_importedApis.contains("${parent.parentModuleName}/${parent.parentBusinessName}"))
+#set($tmp_parentBusinessName = ${parent.parentBusinessName.substring(0,1).toUpperCase()} + ${parent.parentBusinessName.substring(1)})
+import { list${tmp_parentBusinessName} as list${parent.ParentClassName}Select } from "@/api/${parent.parentModuleName}/${parent.parentBusinessName}"
+#set($tmp_void = $tmp_importedApis.add("${parent.parentModuleName}/${parent.parentBusinessName}"))
+#end
+#end
+#if($table.sub)
+#foreach($subTable in $table.subTables)
+#foreach($parent in $subTable.parentTables)
+#if(!$tmp_importedApis.contains("${parent.moduleName}/${parent.businessName}"))
+#set($tmp_parentBusinessName = ${parent.businessName.substring(0,1).toUpperCase()} + ${parent.businessName.substring(1)})
+import { list${tmp_parentBusinessName} as list${parent.className}Select } from "@/api/${parent.moduleName}/${parent.businessName}"
+#set($tmp_void = $tmp_importedApis.add("${parent.moduleName}/${parent.businessName}"))
+#end
+#end
+#end
+#end
+#end
+
+
+const { proxy } = getCurrentInstance()
+#if(${dicts} != '')
+const { ${dicts.replace("'", "")} } = proxy.useDict(${dicts})
+#end
+
+const ${businessName}List = ref([])
+#if($table.sub && $isOpenUpdateSubTable == "1")
+const ${subclassName}List = ref([])
+#end
+#set($tmp_declaredOptions = "")
+#if($table.sub && $subTableFkLabelName)
+const ${subclassName}Options = ref([])
+#set($tmp_declaredOptions = $tmp_declaredOptions + "${subclassName}Options|")
+#end
+#foreach($parent in $parentTables)
+#set($isDynamicSearch = false)
+#set($dsCurrentCol = "")
+#if($dynamicSearches)
+#foreach($ds in $dynamicSearches)
+#foreach($column in $columns)
+#if(($ds.getString('subColumn') == $column.columnName || $ds.getString('subColumn') == $column.javaField) && ($column.columnName == $parent.parentTableFkName || $column.javaField == $parent.parentTableFkName))
+#set($isDynamicSearch = true)
+#set($dsCurrentCol = $ds.getString('currentColumn'))
+#end
+#end
+#end
+#end
+#if($isDynamicSearch)
+const ${parent.parentClassName}RemoteLoadingQuery = ref(false)
+const ${parent.parentClassName}RemoteLoadingForm = ref(false)
+const query${parent.ParentClassName}Options = ref([])
+const form${parent.ParentClassName}Options = ref([])
+let remoteQuerySeq${parent.ParentClassName} = 0
+let remoteFormSeq${parent.ParentClassName} = 0
+
+function merge${parent.ParentClassName}Options(...lists) {
+  const map = new Map()
+  for (const list of lists) {
+    for (const u of list || []) {
+      if (u != null && u.${parent.parentPkColumn.javaField} != null) {
+        map.set(u.${parent.parentPkColumn.javaField}, u)
+      }
+    }
+  }
+  return [...map.values()]
+}
+
+#set($dsCurrentColJava = "")
+#set($parts = $dsCurrentCol.split("_"))
+#foreach($part in $parts)
+  #if($foreach.index == 0)
+    #set($dsCurrentColJava = $part.toLowerCase())
+  #else
+    #set($dsCurrentColJava = $dsCurrentColJava + $part.substring(0,1).toUpperCase() + $part.substring(1).toLowerCase())
+  #end
+#end
+function fetch${parent.ParentClassName}sBy${dsCurrentColJava.substring(0,1).toUpperCase()}${dsCurrentColJava.substring(1)}(${dsCurrentColJava}) {
+  return list${parent.ParentClassName}Select({
+    pageNum: 1,
+    pageSize: 20,
+    ${dsCurrentColJava}: ${dsCurrentColJava} || undefined,
+  }).then(res => res.rows || [])
+}
+
+function remoteSearch${parent.ParentClassName}ForQuery(query) {
+  const q = (query || "").trim()
+  if (!q) {
+    const selectedId = queryParams.value.${parent.parentTableFkName}
+    query${parent.ParentClassName}Options.value = selectedId ? query${parent.ParentClassName}Options.value.filter(u => u.${parent.parentPkColumn.javaField} === selectedId) : []
+    return
+  }
+  const seq = ++remoteQuerySeq${parent.ParentClassName}
+  ${parent.parentClassName}RemoteLoadingQuery.value = true
+  fetch${parent.ParentClassName}sBy${dsCurrentColJava.substring(0,1).toUpperCase()}${dsCurrentColJava.substring(1)}(q)
+    .then(rows => {
+      if (seq !== remoteQuerySeq${parent.ParentClassName}) return
+      const selectedId = queryParams.value.${parent.parentTableFkName}
+      const keep = selectedId ? query${parent.ParentClassName}Options.value.filter(u => u.${parent.parentPkColumn.javaField} === selectedId) : []
+      query${parent.ParentClassName}Options.value = merge${parent.ParentClassName}Options(keep, rows)
+    })
+    .finally(() => {
+      if (seq === remoteQuerySeq${parent.ParentClassName}) {
+        ${parent.parentClassName}RemoteLoadingQuery.value = false
+      }
+    })
+}
+
+function remoteSearch${parent.ParentClassName}ForForm(query) {
+  const q = (query || "").trim()
+  if (!q) {
+    const selectedId = form.value.${parent.parentTableFkName}
+    form${parent.ParentClassName}Options.value = selectedId ? form${parent.ParentClassName}Options.value.filter(u => u.${parent.parentPkColumn.javaField} === selectedId) : []
+    return
+  }
+  const seq = ++remoteFormSeq${parent.ParentClassName}
+  ${parent.parentClassName}RemoteLoadingForm.value = true
+  fetch${parent.ParentClassName}sBy${dsCurrentColJava.substring(0,1).toUpperCase()}${dsCurrentColJava.substring(1)}(q)
+    .then(rows => {
+      if (seq !== remoteFormSeq${parent.ParentClassName}) return
+      const selectedId = form.value.${parent.parentTableFkName}
+      const keep = selectedId ? form${parent.ParentClassName}Options.value.filter(u => u.${parent.parentPkColumn.javaField} === selectedId) : []
+      form${parent.ParentClassName}Options.value = merge${parent.ParentClassName}Options(keep, rows)
+    })
+    .finally(() => {
+      if (seq === remoteFormSeq${parent.ParentClassName}) {
+        ${parent.parentClassName}RemoteLoadingForm.value = false
+      }
+    })
+}
+#set($tmp_declaredOptions = $tmp_declaredOptions + "${parent.parentClassName}Options|")
+#else
+#if($tmp_declaredOptions.indexOf("${parent.parentClassName}Options|") == -1)
+const ${parent.parentClassName}Options = ref([])
+#set($tmp_declaredOptions = $tmp_declaredOptions + "${parent.parentClassName}Options|")
+#end
+#end
+#end
+#if($table.sub)
+#foreach($subTable in $table.subTables)
+#foreach($parent in $subTable.parentTables)
+#set($tmp_pClassName = ${parent.className.substring(0,1).toLowerCase()} + ${parent.className.substring(1)})
+#if($tmp_declaredOptions.indexOf("${tmp_pClassName}Options|") == -1)
+const ${tmp_pClassName}Options = ref([])
+#set($tmp_declaredOptions = $tmp_declaredOptions + "${tmp_pClassName}Options|")
+#end
+#end
+#end
+#end
+
+const open = ref(false)
+const isInsert = ref(false)
+const loading = ref(true)
+const showSearch = ref(true)
+const ids = ref([])
+#if($table.sub && $isOpenUpdateSubTable == "1")
+const checked${subClassName} = ref([])
+#end
+const single = ref(true)
+const multiple = ref(true)
+const total = ref(0)
+const title = ref("")
+#foreach ($column in $columns)
+#if($column.htmlType == "datetime" && $column.queryType == "BETWEEN")
+#set($tmp_AttrName=$column.javaField.substring(0,1).toUpperCase() + ${column.javaField.substring(1)})
+const daterange${tmp_AttrName} = ref([])
+#end
+#end
+
+const data = reactive({
+  form: {},
+  queryParams: {
+    pageNum: 1,
+    pageSize: 10,
+    #foreach ($column in $columns)
+#if($column.query)
+    $column.javaField: null#if($foreach.count != $columns.size()),#end
+#end
+#end
+  },
+  rules: {
+    #foreach ($column in $columns)
+#if($column.required)
+#set($tmp_parentheseIndex=$column.columnComment.indexOf("（"))
+#if($tmp_parentheseIndex != -1)
+#set($tmp_comment=$column.columnComment.substring(0, $tmp_parentheseIndex))
+#else
+#set($tmp_comment=$column.columnComment)
+#end
+    $column.javaField: [
+      { required: true, message: "$tmp_comment不能为空", trigger: #if($column.htmlType == "select" || $column.htmlType == "radio")"change"#else"blur"#end }
+    ]#if($foreach.count != $columns.size()),#end
+#end
+#end
+  }
+})
+
+const { queryParams, form, rules } = toRefs(data)
+
+/** 查询${functionName}列表 */
+function getList() {
+  loading.value = true
+#foreach ($column in $columns)
+#if($column.htmlType == "datetime" && $column.queryType == "BETWEEN")
+  queryParams.value.params = {}
+#break
+#end
+#end
+#foreach ($column in $columns)
+#if($column.htmlType == "datetime" && $column.queryType == "BETWEEN")
+#set($tmp_AttrName=$column.javaField.substring(0,1).toUpperCase() + ${column.javaField.substring(1)})
+  if (null != daterange${tmp_AttrName} && '' != daterange${tmp_AttrName}) {
+    queryParams.value.params["begin${tmp_AttrName}"] = daterange${tmp_AttrName}.value[0]
+    queryParams.value.params["end${tmp_AttrName}"] = daterange${AttrName}.value[1]
+  }
+#end
+#end
+  list${BusinessName}(queryParams.value).then(response => {
+    ${businessName}List.value = response.rows
+    total.value = response.total
+    loading.value = false
+  })
+}
+
+// 取消按钮
+function cancel() {
+  open.value = false
+  reset()
+}
+
+// 表单重置
+function reset() {
+  form.value = {
+#foreach ($column in $columns)
+#if($column.htmlType == "checkbox")
+    $column.javaField: []#if($foreach.count != $columns.size()),#end
+#else
+    $column.javaField: null#if($foreach.count != $columns.size()),#end
+#end
+#end
+  }
+#if($table.sub && $isOpenUpdateSubTable == "1")
+  ${subclassName}List.value = []
+#end
+  proxy.resetForm("${businessName}Ref")
+}
+
+/** 搜索按钮操作 */
+function handleQuery() {
+  queryParams.value.pageNum = 1
+  getList()
+}
+
+/** 重置按钮操作 */
+function resetQuery() {
+#foreach ($column in $columns)
+#if($column.htmlType == "datetime" && $column.queryType == "BETWEEN")
+#set($tmp_AttrName=$column.javaField.substring(0,1).toUpperCase() + ${column.javaField.substring(1)})
+  daterange${tmp_AttrName}.value = []
+#end
+#end
+#foreach($parent in $parentTables)
+#set($isDynamicSearch = false)
+#if($dynamicSearches)
+#foreach($ds in $dynamicSearches)
+#foreach($column in $columns)
+#if(($ds.getString('subColumn') == $column.columnName || $ds.getString('subColumn') == $column.javaField) && ($column.columnName == $parent.parentTableFkName || $column.javaField == $parent.parentTableFkName))
+#set($isDynamicSearch = true)
+#end
+#end
+#end
+#end
+#if($isDynamicSearch)
+  query${parent.ParentClassName}Options.value = []
+#end
+#end
+  proxy.resetForm("queryRef")
+  handleQuery()
+}
+
+// 多选框选中数据
+function handleSelectionChange(selection) {
+  ids.value = selection.map(item => item.${pkColumn.javaField})
+  single.value = selection.length != 1
+  multiple.value = !selection.length
+}
+
+/** 新增按钮操作 */
+function handleAdd() {
+  reset()
+#foreach($parent in $parentTables)
+#set($isDynamicSearch = false)
+#if($dynamicSearches)
+#foreach($ds in $dynamicSearches)
+#foreach($column in $columns)
+#if(($ds.getString('subColumn') == $column.columnName || $ds.getString('subColumn') == $column.javaField) && ($column.columnName == $parent.parentTableFkName || $column.javaField == $parent.parentTableFkName))
+#set($isDynamicSearch = true)
+#end
+#end
+#end
+#end
+#if($isDynamicSearch)
+  form${parent.ParentClassName}Options.value = []
+#end
+#end
+  open.value = true
+  isInsert.value = true
+  title.value = "添加${functionName}"
+}
+
+/** 修改按钮操作 */
+function handleUpdate(row) {
+  reset()
+  const _${pkColumn.javaField} = row.${pkColumn.javaField} || ids.value
+  get${BusinessName}(_${pkColumn.javaField}).then(response => {
+    form.value = response.data
+#foreach ($column in $columns)
+#if($column.htmlType == "checkbox")
+    form.value.$column.javaField = form.value.${column.javaField}.split(",")
+#end
+#end
+#foreach($parent in $parentTables)
+#set($isDynamicSearch = false)
+#if($dynamicSearches)
+#foreach($ds in $dynamicSearches)
+#foreach($column in $columns)
+#if(($ds.getString('subColumn') == $column.columnName || $ds.getString('subColumn') == $column.javaField) && ($column.columnName == $parent.parentTableFkName || $column.javaField == $parent.parentTableFkName))
+#set($isDynamicSearch = true)
+#end
+#end
+#end
+#end
+#if($isDynamicSearch)
+#set($tmp_aliasLabelName = $parent.parentLabelPrefix + $parent.parentTableFkLabelName.substring(0,1).toUpperCase() + $parent.parentTableFkLabelName.substring(1))
+    form${parent.ParentClassName}Options.value = []
+    if (response.data.${parent.parentTableFkName} != null) {
+      let label = response.data.${tmp_aliasLabelName} || response.data.${parent.parentTableFkLabelName} || response.data.${parent.parentTableFkName};
+      form${parent.ParentClassName}Options.value = [
+        { ${parent.parentPkColumn.javaField}: response.data.${parent.parentTableFkName}, ${parent.parentTableFkLabelName}: label }
+      ]
+    }
+#end
+#end
+#if($table.sub && $isOpenUpdateSubTable == "1")
+    ${subclassName}List.value = response.data.${subclassName}List
+#end
+    open.value = true
+    isInsert.value = false
+    title.value = "修改${functionName}"
+  })
+}
+
+/** 提交按钮 */
+function submitForm() {
+  proxy.#[[$]]#refs["${businessName}Ref"].validate(valid => {
+    if (valid) {
+#foreach ($column in $columns)
+#if($column.htmlType == "checkbox")
+      form.value.$column.javaField = form.value.${column.javaField}.join(",")
+#end
+#end
+#if($table.sub && $isOpenUpdateSubTable == "1")
+      form.value.${subclassName}List = ${subclassName}List.value
+#end
+      if (form.value.${pkColumn.javaField} != null) {
+        update${BusinessName}(form.value).then(response => {
+          proxy.#[[$modal]]#.msgSuccess("修改成功")
+          open.value = false
+          getList()
+        })
+      } else {
+        add${BusinessName}(form.value).then(response => {
+          proxy.#[[$modal]]#.msgSuccess("新增成功")
+          open.value = false
+          getList()
+        })
+      }
+    }
+  })
+}
+
+/** 删除按钮操作 */
+function handleDelete(row) {
+  const _${pkColumn.javaField}s = row.${pkColumn.javaField} || ids.value
+  proxy.#[[$modal]]#.confirm('是否确认删除${functionName}编号为"' + _${pkColumn.javaField}s + '"的数据项？').then(function() {
+    return del${BusinessName}(_${pkColumn.javaField}s)
+  }).then(() => {
+    getList()
+    proxy.#[[$modal]]#.msgSuccess("删除成功")
+  }).catch(() => {})
+}
+
+#if($table.sub && $isOpenUpdateSubTable == "1")
+/** ${subTable.functionName}序号 */
+function row${subClassName}Index({ row, rowIndex }) {
+  row.index = rowIndex + 1
+}
+
+/** ${subTable.functionName}添加按钮操作 */
+function handleAdd${subClassName}() {
+  let obj = {}
+#foreach($column in $subTable.columns)
+#if($column.pk || $column.javaField == ${subTableFkclassName})
+#elseif($column.list && "" != $javaField)
+  obj.$column.javaField = ""
+#end
+#end
+  ${subclassName}List.value.push(obj)
+}
+
+/** ${subTable.functionName}删除按钮操作 */
+function handleDelete${subClassName}() {
+  if (checked${subClassName}.value.length == 0) {
+    proxy.#[[$modal]]#.msgError("请先选择要删除的${subTable.functionName}数据")
+  } else {
+    const ${subclassName}s = ${subclassName}List.value
+    const checked${subClassName}s = checked${subClassName}.value
+    ${subclassName}List.value = ${subclassName}s.filter(function(item) {
+      return checked${subClassName}s.indexOf(item.index) == -1
+    })
+  }
+}
+
+/** 复选框选中数据 */
+function handle${subClassName}SelectionChange(selection) {
+  checked${subClassName}.value = selection.map(item => item.index)
+}
+
+#end
+/** 导出按钮操作 */
+function handleExport() {
+  proxy.download('${moduleName}/${businessName}/export', {
+    ...queryParams.value
+  }, `${businessName}_#[[${new Date().getTime()}]]#.xlsx`)
+}
+
+#set($tmp_declaredFunctions = "")
+#if($table.sub && $subTableFkLabelName)
+/** 获取${subTable.functionName}选项 */
+function get${subClassName}Options() {
+  list${subClassName}Select({}).then(response => {
+    ${subclassName}Options.value = response.rows
+  })
+}
+
+get${subClassName}Options()
+#set($tmp_declaredFunctions = $tmp_declaredFunctions + "get${subClassName}Options|")
+#end
+#foreach($parent in $parentTables)
+#if($tmp_declaredFunctions.indexOf("get${parent.ParentClassName}Options|") == -1)
+/** 获取${parent.parentTable.functionName}选项 */
+function get${parent.ParentClassName}Options() {
+  list${parent.ParentClassName}Select({}).then(response => {
+    ${parent.parentClassName}Options.value = response.rows
+  })
+}
+
+get${parent.ParentClassName}Options()
+#set($tmp_declaredFunctions = $tmp_declaredFunctions + "get${parent.ParentClassName}Options|")
+#end
+#end
+#if($table.sub)
+#foreach($subTable in $table.subTables)
+#foreach($parent in $subTable.parentTables)
+#set($tmp_pClassName = ${parent.className.substring(0,1).toLowerCase()} + ${parent.className.substring(1)})
+#if($tmp_declaredFunctions.indexOf("get${parent.className}Options|") == -1)
+/** 获取${parent.functionName}选项 */
+function get${parent.className}Options() {
+  list${parent.className}Select({}).then(response => {
+    ${tmp_pClassName}Options.value = response.rows
+  })
+}
+
+get${parent.className}Options()
+#set($tmp_declaredFunctions = $tmp_declaredFunctions + "get${parent.className}Options|")
+#end
+#end
+#end
+#end
+
+getList()
+</script>

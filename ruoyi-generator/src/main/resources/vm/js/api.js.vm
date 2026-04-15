@@ -1,0 +1,76 @@
+## 初始化去重集合
+#set($tmp_generatedApis = [])
+import request from '@/utils/request'
+
+// 查询${functionName}列表
+export function list${BusinessName}(query) {
+  return request({
+    url: '/${moduleName}/${businessName}/list',
+    method: 'get',
+    params: query
+  })
+}
+
+// 查询${functionName}详细
+export function get${BusinessName}(${pkColumn.javaField}) {
+  return request({
+    url: '/${moduleName}/${businessName}/' + ${pkColumn.javaField},
+    method: 'get'
+  })
+}
+
+// 新增${functionName}
+export function add${BusinessName}(data) {
+  return request({
+    url: '/${moduleName}/${businessName}',
+    method: 'post',
+    data: data
+  })
+}
+
+// 修改${functionName}
+export function update${BusinessName}(data) {
+  return request({
+    url: '/${moduleName}/${businessName}',
+    method: 'put',
+    data: data
+  })
+}
+
+// 删除${functionName}
+
+export function del${BusinessName}(${pkColumn.javaField}) {
+  return request({
+    url: '/${moduleName}/${businessName}/' + ${pkColumn.javaField},
+    method: 'delete'
+  })
+}
+
+#if($table.sub && $subTableFkLabelName)
+
+// 查询${subTable.functionName}列表（用于外键选择）
+export function list${subClassName}(query) {
+  return request({
+    url: '/${subTable.moduleName}/${subTable.businessName}/list',
+    method: 'get',
+    params: query
+  })
+}
+#end
+#foreach($parent in $parentTables)
+## 使用父表类名去重，避免同一父表多次引用时生成重复函数
+## 同时排除父表与当前表相同的情况（当前表已在开头生成了 list 函数）
+#if(!$tmp_generatedApis.contains($parent.ParentClassName) && $parent.ParentClassName != $BusinessName)
+#set($tmp_void = $tmp_generatedApis.add($parent.ParentClassName))
+
+// 查询${parent.parentTable.functionName}列表（用于外键下拉选择）
+export function list${parent.ParentClassName}(query) {
+  return request({
+    url: '/${parent.parentModuleName}/${parent.parentBusinessName}/list',
+    method: 'get',
+    params: query
+  })
+}
+#end
+#end
+

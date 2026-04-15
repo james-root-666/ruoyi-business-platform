@@ -1,0 +1,13 @@
+# 阿里oss配置
+aliyun:
+  oss:
+    max_file_size: 52428800
+    region:
+    endpoint:
+    bucketName:
+    host:
+    upload_dir:
+    expire_time: 3600
+    accessKeyId: ${ALIYUN_ACCESS_KEY_ID:}
+    accessKeySecret: ${ALIYUN_ACCESS_KEY_SECRET:}
+    roleArnForOssUpload:

@@ -1,0 +1,4 @@
+#微信配置
+wechat:
+  appid: your-appid
+  appSecret: your-appSecret

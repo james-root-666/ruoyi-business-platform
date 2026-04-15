@@ -1,0 +1,241 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<!DOCTYPE mapper
+PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+"http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="${packageName}.mapper.${ClassName}Mapper">
+    
+    <resultMap type="${ClassName}" id="${ClassName}Result">
+#foreach ($column in $columns)
+        <result property="${column.javaField}"    column="${column.columnName}"    />
+#end
+#foreach($parent in $parentTables)
+## 使用别名作为前缀，避免同一父表多次关联时字段名冲突
+        <result property="${parent.parentLabelPrefix}${parent.parentTableFkLabelName.substring(0,1).toUpperCase()}${parent.parentTableFkLabelName.substring(1)}"    column="${parent.parentAlias}_${parent.parentTableFkLabelColumnName}"    />
+#end
+#foreach($parent in $parentTables)
+#if($parent.ParentClassName == 'SysUser')
+        <association property="${parent.parentAlias}" resultMap="com.ruoyi.system.mapper.SysUserMapper.SysUserResult" columnPrefix="${parent.parentAlias}_" />
+#else
+        <association property="${parent.parentAlias}" resultMap="${parent.parentTable.packageName}.mapper.${parent.ParentClassName}Mapper.${parent.ParentClassName}Result" columnPrefix="${parent.parentAlias}_" />
+#end
+#end
+    </resultMap>
+
+    <sql id="select${ClassName}Vo">
+#if($parentTables)
+        select
+## 遍历渲染主表的所有字段
+#foreach($column in $columns)
+        ${tableName}.$column.columnName#if($foreach.count != $columns.size()),#end
+#end
+## 遍历父表将对应的外联显示的字段渲染（使用别名前缀避免冲突）
+#foreach($parent in $parentTables)
+        , `${parent.parentAlias}`.${parent.parentTableFkLabelColumnName} as ${parent.parentAlias}_${parent.parentTableFkLabelColumnName}
+#end
+## 遍历父表的所有字段并添加对应别名前缀渲染
+#foreach($parent in $parentTables)
+#foreach($col in $parent.parentTable.columns)
+        , `${parent.parentAlias}`.${col.columnName} AS ${parent.parentAlias}_${col.columnName}
+#end
+#end
+        from `${tableName}`
+#foreach($parent in $parentTables)
+        left join `${parent.parentTableName}` `${parent.parentAlias}` on ${tableName}.${parent.parentTableFkName} = `${parent.parentAlias}`.${parent.parentPkColumn.columnName}
+#end
+#else
+        select#foreach($column in $columns) $column.columnName#if($foreach.count != $columns.size()),#end#end from `${tableName}`
+#end
+    </sql>
+
+    <select id="select${ClassName}List" parameterType="${ClassName}" resultMap="${ClassName}Result">
+        <include refid="select${ClassName}Vo"/>
+        <where>
+## 如果存在逻辑删除字段
+#if($logicalDeleteColumnName && $logicalDeleteColumnName.trim().length() > 0)
+## 如果存在父表，则需要加表名明确逻辑删除字段的判断引用的是当前表
+#if($parentTables)
+            and `${tableName}`.${logicalDeleteColumnName} = 0
+#else
+            and ${logicalDeleteColumnName} = 0
+#end
+#end
+#foreach($column in $columns)
+#if($parentTables)
+#set($tmp_columnName="`${tableName}`." + $column.columnName)
+#else
+#set($tmp_columnName=$column.columnName)
+#end
+#set($tmp_AttrName=$column.javaField.substring(0,1).toUpperCase() + ${column.javaField.substring(1)})
+#if($column.query)
+#if($column.queryType == "EQ")
+            <if test="$column.javaField != null #if($column.javaType == 'String' ) and $column.javaField.trim() != ''#end"> and $tmp_columnName = #{$column.javaField}</if>
+#elseif($column.queryType == "NE")
+            <if test="$column.javaField != null #if($column.javaType == 'String' ) and $column.javaField.trim() != ''#end"> and $tmp_columnName != #{$column.javaField}</if>
+#elseif($column.queryType == "GT")
+            <if test="$column.javaField != null #if($column.javaType == 'String' ) and $column.javaField.trim() != ''#end"> and $tmp_columnName &gt; #{$column.javaField}</if>
+#elseif($column.queryType == "GTE")
+            <if test="$column.javaField != null #if($column.javaType == 'String' ) and $column.javaField.trim() != ''#end"> and $tmp_columnName &gt;= #{$column.javaField}</if>
+#elseif($column.queryType == "LT")
+            <if test="$column.javaField != null #if($column.javaType == 'String' ) and $column.javaField.trim() != ''#end"> and $tmp_columnName &lt; #{$column.javaField}</if>
+#elseif($column.queryType == "LTE")
+            <if test="$column.javaField != null #if($column.javaType == 'String' ) and $column.javaField.trim() != ''#end"> and $tmp_columnName &lt;= #{$column.javaField}</if>
+#elseif($column.queryType == "LIKE")
+            <if test="$column.javaField != null #if($column.javaType == 'String' ) and $column.javaField.trim() != ''#end"> and $tmp_columnName like concat('%', #{$column.javaField}, '%')</if>
+#elseif($column.queryType == "BETWEEN")
+            <if test="params.begin$tmp_AttrName != null and params.begin$tmp_AttrName != '' and params.end$tmp_AttrName != null and params.end$tmp_AttrName != ''"> and $tmp_columnName between #{params.begin$tmp_AttrName} and #{params.end$tmp_AttrName}</if>
+#end
+#end
+#end
+        </where>
+    </select>
+
+    <select id="select${ClassName}By${pkColumn.capJavaField}" parameterType="${pkColumn.javaType}" resultMap="${ClassName}Result">
+#if($table.crud || $table.tree)
+        <include refid="select${ClassName}Vo"/>
+        where ${pkColumn.columnName} = #{${pkColumn.javaField}}
+#elseif($table.sub)
+        select#foreach($column in $columns) $column.columnName#if($foreach.count != $columns.size()),#end#end
+        from `${tableName}`
+        where ${pkColumn.columnName} = #{${pkColumn.javaField}}
+#if($table.subTables.size() > 0)
+ #foreach($subTable in $table.subTables)
+  #if($subTable.logicalDeleteColumnName && $subTable.logicalDeleteColumnName.trim().length() > 0)
+        and ${logicalDeleteColumnName} = 0
+  #end
+ #end
+#end
+#end
+    </select>
+
+    <insert id="insert${ClassName}" parameterType="${ClassName}"#if($pkColumn.increment) useGeneratedKeys="true" keyProperty="$pkColumn.javaField"#end>
+        insert into `${tableName}`
+        <trim prefix="(" suffix=")" suffixOverrides=",">
+#foreach($column in $columns)
+#if($column.columnName != $pkColumn.columnName || !$pkColumn.increment)
+            <if test="$column.javaField != null#if($column.javaType == 'String' && $column.required) and $column.javaField != ''#end">`$column.columnName`,</if>
+#end
+#end
+         </trim>
+        <trim prefix="values (" suffix=")" suffixOverrides=",">
+#foreach($column in $columns)
+#if($column.columnName != $pkColumn.columnName || !$pkColumn.increment)
+            <if test="$column.javaField != null#if($column.javaType == 'String' && $column.required) and $column.javaField != ''#end">#{$column.javaField},</if>
+#end
+#end
+         </trim>
+    </insert>
+
+    <insert id="batch${ClassName}">
+        insert into `${tableName}`(#foreach($column in $columns) `$column.columnName`#if($foreach.count != $columns.size()),#end#end) values
+        <foreach item="item" index="index" collection="list" separator=",">
+            (#foreach($column in $columns) #{item.$column.javaField}#if($foreach.count != $columns.size()),#end#end)
+        </foreach>
+    </insert>
+
+    <update id="update${ClassName}" parameterType="${ClassName}">
+        update `${tableName}`
+        <trim prefix="SET" suffixOverrides=",">
+#foreach($column in $columns)
+#if($column.columnName != $pkColumn.columnName)
+            <if test="$column.javaField != null#if($column.javaType == 'String' && $column.required) and $column.javaField != ''#end">`$column.columnName` = #{$column.javaField},</if>
+#end
+#end
+        </trim>
+        where ${pkColumn.columnName} = #{${pkColumn.javaField}}
+    </update>
+
+#if($logicalDeleteColumnName && $logicalDeleteColumnName.trim().length() > 0)
+    <update id="delete${ClassName}By${pkColumn.capJavaField}" parameterType="${pkColumn.javaType}">
+        update `${tableName}` set ${logicalDeleteColumnName} = 1 where ${pkColumn.columnName} = #{${pkColumn.javaField}}
+    </update>
+
+    <update id="delete${ClassName}By${pkColumn.capJavaField}s" parameterType="String">
+        update `${tableName}` set ${logicalDeleteColumnName} = 1 where ${pkColumn.columnName} in
+        <foreach item="${pkColumn.javaField}" collection="array" open="(" separator="," close=")">
+            #{${pkColumn.javaField}}
+        </foreach>
+    </update>
+#else
+    <delete id="delete${ClassName}By${pkColumn.capJavaField}" parameterType="${pkColumn.javaType}">
+        delete from `${tableName}` where ${pkColumn.columnName} = #{${pkColumn.javaField}}
+    </delete>
+
+    <delete id="delete${ClassName}By${pkColumn.capJavaField}s" parameterType="String">
+        delete from `${tableName}` where ${pkColumn.columnName} in
+        <foreach item="${pkColumn.javaField}" collection="array" open="(" separator="," close=")">
+            #{${pkColumn.javaField}}
+        </foreach>
+    </delete>
+#end
+
+#foreach($subTable in $table.subTables)
+#foreach($col in $subTable.columns)
+ #if($col.columnName == $subTable.subTableFkName)
+  #set($tmp_subTableFkClassName = $col.capJavaField)
+  #set($tmp_subTableFkclassName = $col.javaField)
+ #end
+#end
+#if($subTable.logicalDeleteColumnName && $subTable.logicalDeleteColumnName.trim().length() > 0)
+    <update id="delete${subTable.className}By${tmp_subTableFkClassName}s">
+        update `${subTable.tableName}` set ${subTable.logicalDeleteColumnName} = 1 where ${subTable.subTableFkName} in
+        <foreach item="${tmp_subTableFkclassName}" collection="array" open="(" separator="," close=")">
+            #{${tmp_subTableFkclassName}}
+        </foreach>
+    </update>
+
+    <update id="delete${subTable.className}By${tmp_subTableFkClassName}" parameterType="${pkColumn.javaType}">
+        update `${subTable.tableName}` set ${subTable.logicalDeleteColumnName} = 1 where ${subTable.subTableFkName} = #{${tmp_subTableFkclassName}}
+    </update>
+#else
+    <delete id="delete${subTable.className}By${tmp_subTableFkClassName}s">
+        delete from `${subTable.tableName}` where ${subTable.subTableFkName} in
+        <foreach item="${tmp_subTableFkclassName}" collection="array" open="(" separator="," close=")">
+            #{${tmp_subTableFkclassName}}
+        </foreach>
+    </delete>
+
+    <delete id="delete${subTable.className}By${tmp_subTableFkClassName}" parameterType="${pkColumn.javaType}">
+        delete from `${subTable.tableName}` where ${subTable.subTableFkName} = #{${tmp_subTableFkclassName}}
+    </delete>
+#end
+#end
+#if($parentTables && $parentTables.size() > 0)
+#set($temp_generatedFkColumns = [])
+#foreach($parent in $parentTables)
+#set($temp_fkColumn = "")
+#set($temp_fkColumnName = "")
+#foreach($column in $columns)
+#if($column.columnName == $parent.parentTableFkName)
+#set($temp_fkColumn = $column)
+#set($temp_fkColumnName = $column.columnName)
+#end
+#end
+#if($temp_fkColumn && $temp_fkColumn != "" && !$temp_generatedFkColumns.contains($temp_fkColumn.columnName))
+#set($addResult = $temp_generatedFkColumns.add($temp_fkColumn.columnName))
+#if($logicalDeleteColumnName && $logicalDeleteColumnName.trim().length() > 0)
+    <update id="delete${ClassName}By${temp_fkColumn.capJavaField}s">
+        update `${tableName}` set ${logicalDeleteColumnName} = 1 where ${temp_fkColumnName} in
+        <foreach item="${temp_fkColumn.javaField}" collection="array" open="(" separator="," close=")">
+            #{${temp_fkColumn.javaField}}
+        </foreach>
+    </update>
+
+    <update id="delete${ClassName}By${temp_fkColumn.capJavaField}" parameterType="${temp_fkColumn.javaType}">
+        update `${tableName}` set ${logicalDeleteColumnName} = 1 where ${temp_fkColumnName} = #{${temp_fkColumn.javaField}}
+    </update>
+#else
+    <delete id="delete${ClassName}By${temp_fkColumn.capJavaField}s">
+        delete from `${tableName}` where ${temp_fkColumnName} in
+        <foreach item="${temp_fkColumn.javaField}" collection="array" open="(" separator="," close=")">
+            #{${temp_fkColumn.javaField}}
+        </foreach>
+    </delete>
+
+    <delete id="delete${ClassName}By${temp_fkColumn.capJavaField}" parameterType="${temp_fkColumn.javaType}">
+        delete from `${tableName}` where ${temp_fkColumnName} = #{${temp_fkColumn.javaField}}
+    </delete>
+#end
+#end
+#end
+#end
+</mapper>

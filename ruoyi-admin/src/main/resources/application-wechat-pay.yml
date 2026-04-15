@@ -1,0 +1,11 @@
+#微信支付配置
+wx:
+  appid: your-appid
+  merchantId: your-merchantId
+  merchantSerialNumber: your-merchantSerialNumber
+  publicKeyId: your-publicKeyId
+  notifyUrl: your-notifyUrl
+  refundUrl: your-refundUrl
+  privateKeyPath: your-privateKeyPath
+  publicKeyPath: your-publicKeyPath
+  apiV3key: your-apiV3key

@@ -1,0 +1,109 @@
+package ${packageName}.service;
+
+import java.util.List;
+import ${packageName}.domain.${ClassName};
+
+/**
+ * ${functionName}Service接口
+ * 
+ * @author ${author}
+ * @date ${datetime}
+ */
+public interface I${ClassName}Service 
+{
+    /**
+     * 查询${functionName}
+     * 
+     * @param ${pkColumn.javaField} ${functionName}主键
+     * @return ${functionName}
+     */
+    public ${ClassName} select${ClassName}By${pkColumn.capJavaField}(${pkColumn.javaType} ${pkColumn.javaField});
+
+    /**
+     * 查询${functionName}列表
+     * 
+     * @param ${className} ${functionName}
+     * @return ${functionName}集合
+     */
+    public List<${ClassName}> select${ClassName}List(${ClassName} ${className});
+
+    /**
+     * 新增${functionName}
+     * 
+     * @param ${className} ${functionName}
+     * @return 结果
+     */
+    public int insert${ClassName}(${ClassName} ${className});
+
+    /**
+     * 批量新增${functionName}
+     *
+     * @param ${className}List ${functionName}列表
+     * @return 结果
+     */
+    public int batch${ClassName}(List<${ClassName}> ${className}List);
+
+    /**
+     * 修改${functionName}
+     * 
+     * @param ${className} ${functionName}
+     * @return 结果
+     */
+    public int update${ClassName}(${ClassName} ${className});
+#if($table.sub && $isOpenUpdateSubTable == "1")
+
+    /**
+     * 修改${functionName}
+     *
+     * @param ${className} ${functionName}
+     * @return 结果
+     */
+    public int update${ClassName}WithDetails(${ClassName} ${className});
+#end
+
+    /**
+     * 批量删除${functionName}
+     * 
+     * @param ${pkColumn.javaField}s 需要删除的${functionName}主键集合
+     * @return 结果
+     */
+    public int delete${ClassName}By${pkColumn.capJavaField}s(${pkColumn.javaType}[] ${pkColumn.javaField}s);
+
+    /**
+     * 删除${functionName}信息
+     * 
+     * @param ${pkColumn.javaField} ${functionName}主键
+     * @return 结果
+     */
+    public int delete${ClassName}By${pkColumn.capJavaField}(${pkColumn.javaType} ${pkColumn.javaField});
+#if($parentTables && $parentTables.size() > 0)
+#set($temp_generatedFkColumns = [])
+#foreach($parent in $parentTables)
+#set($temp_fkColumn = "")
+#foreach($column in $columns)
+#if($column.columnName == $parent.parentTableFkName)
+#set($temp_fkColumn = $column)
+#end
+#end
+#if($temp_fkColumn && $temp_fkColumn != "" && !$temp_generatedFkColumns.contains($temp_fkColumn.columnName))
+#set($addResult = $temp_generatedFkColumns.add($temp_fkColumn.columnName))
+
+    /**
+     * 根据${parent.parentTable.functionName}主键批量删除${functionName}
+     *
+     * @param ${temp_fkColumn.javaField}s ${parent.parentTable.functionName}主键数组
+     * @return 结果
+     */
+    public int delete${ClassName}By${temp_fkColumn.capJavaField}s(${temp_fkColumn.javaType}[] ${temp_fkColumn.javaField}s);
+
+    /**
+     * 根据${parent.parentTable.functionName}主键删除${functionName}
+     *
+     * @param ${temp_fkColumn.javaField} ${parent.parentTable.functionName}主键
+     * @return 结果
+     */
+    public int delete${ClassName}By${temp_fkColumn.capJavaField}(${temp_fkColumn.javaType} ${temp_fkColumn.javaField});
+#end
+#end
+#end
+}

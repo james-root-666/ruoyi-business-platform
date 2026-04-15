@@ -1,0 +1,22 @@
+# Maven/Gradle build output
+target/
+build/
+
+# Node.js dependencies
+node_modules/
+dist/
+
+# IDE files (optional, recommended)
+.idea/
+.vscode/
+*.iml
+*.project
+*.classpath
+
+# OS generated files (optional)
+.DS_Store
+Thumbs.db
+
+# Logs and databases (optional)
+*.log
+*.db

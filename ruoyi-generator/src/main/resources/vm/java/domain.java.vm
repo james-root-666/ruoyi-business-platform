@@ -1,0 +1,162 @@
+package ${packageName}.domain;
+
+#foreach ($import in $importList)
+import ${import};
+#end
+#foreach($subTable in $table.subTables)
+#if($subTable.className == 'SysUser')
+import com.ruoyi.common.core.domain.entity.SysUser;
+#else
+import ${subTable.packageName}.domain.${subTable.className};
+#end
+#end
+#foreach($parent in $parentTables)
+#if($parent.ParentClassName == 'SysUser')
+import com.ruoyi.common.core.domain.entity.SysUser;
+#else
+import ${parent.parentTable.packageName}.domain.${parent.ParentClassName};
+#end
+#end
+import org.apache.commons.lang3.builder.ToStringBuilder;
+import org.apache.commons.lang3.builder.ToStringStyle;
+import com.ruoyi.common.annotation.Excel;
+#if($table.crud || $table.sub)
+import com.ruoyi.common.core.domain.BaseEntity;
+#elseif($table.tree)
+import com.ruoyi.common.core.domain.TreeEntity;
+#end
+
+/**
+ * ${functionName}对象 ${tableName}
+ * 
+ * @author ${author}
+ * @date ${datetime}
+ */
+#if($table.crud || $table.sub)
+#set($tmp_Entity="BaseEntity")
+#elseif($table.tree)
+#set($tmp_Entity="TreeEntity")
+#end
+public class ${ClassName} extends ${tmp_Entity}
+{
+    private static final long serialVersionUID = 1L;
+
+#foreach ($column in $columns)
+#if(!$table.isSuperColumn($column.javaField))
+    /** $column.columnComment */
+#if($column.list)
+#set($tmp_parentheseIndex=$column.columnComment.indexOf("（"))
+#if($tmp_parentheseIndex != -1)
+#set($tmp_comment=$column.columnComment.substring(0, $tmp_parentheseIndex))
+#else
+#set($tmp_comment=$column.columnComment)
+#end
+#if($tmp_parentheseIndex != -1)
+    @Excel(name = "${tmp_comment}", readConverterExp = "$column.readConverterExp()")
+#elseif($column.javaType == 'Date')
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    @Excel(name = "${tmp_comment}", width = 30, dateFormat = "yyyy-MM-dd HH:mm:ss")
+#else
+    @Excel(name = "${tmp_comment}")
+#end
+#end
+    private $column.javaType $column.javaField;
+
+#end
+#end
+#foreach($parent in $parentTables)
+## 使用别名前缀的显示字段名，避免同一父表多次关联时冲突
+#set($tmp_aliasLabelName = $parent.parentLabelPrefix + $parent.parentTableFkLabelName.substring(0,1).toUpperCase() + $parent.parentTableFkLabelName.substring(1))
+    /** 父表显示字段：${parent.parentTable.tableComment}的${parent.parentTableFkLabelColumnName}（关联字段：${parent.parentTableFkName}） */
+    private String ${tmp_aliasLabelName};
+
+#end
+#foreach($parent in $parentTables)
+    /** 父表 ${parent.parentTable.tableComment}对象（关联字段：${parent.parentTableFkName}） */
+    private ${parent.ParentClassName} ${parent.parentAlias};
+
+#end
+#foreach($subTable in $table.subTables)
+    /** $subTable.functionName信息 */
+    private List<${subTable.className}> ${subTable.className.substring(0,1).toLowerCase()}${subTable.className.substring(1)}List;
+
+#end
+#foreach ($column in $columns)
+#if(!$table.isSuperColumn($column.javaField))
+#if($column.javaField.length() > 2 && $column.javaField.substring(1,2).matches("[A-Z]"))
+#set($tmp_AttrName=$column.javaField)
+#else
+#set($tmp_AttrName=$column.javaField.substring(0,1).toUpperCase() + ${column.javaField.substring(1)})
+#end
+    public void set${tmp_AttrName}($column.javaType $column.javaField)
+    {
+        this.$column.javaField = $column.javaField;
+    }
+
+    public $column.javaType get${tmp_AttrName}()
+    {
+        return $column.javaField;
+    }
+
+#end
+#end
+#foreach($parent in $parentTables)
+##    根据不同的别名生成名称 例如 Sysuser publisher 或者 Sysuser acceptor
+#set($tmp_aliasLabelName = $parent.parentLabelPrefix + $parent.parentTableFkLabelName.substring(0,1).toUpperCase() + $parent.parentTableFkLabelName.substring(1))
+#set($tmp_AliasLabelName = $parent.ParentLabelPrefix + $parent.parentTableFkLabelName.substring(0,1).toUpperCase() + $parent.parentTableFkLabelName.substring(1))
+    public void set${tmp_AliasLabelName}(String ${tmp_aliasLabelName})
+    {
+        this.${tmp_aliasLabelName} = ${tmp_aliasLabelName};
+    }
+
+    public String get${tmp_AliasLabelName}()
+    {
+        return ${tmp_aliasLabelName};
+    }
+
+#end
+#foreach($parent in $parentTables)
+    public ${parent.ParentClassName} get${parent.ParentAlias}()
+    {
+        return ${parent.parentAlias};
+    }
+
+    public void set${parent.ParentAlias}(${parent.ParentClassName} ${parent.parentAlias})
+    {
+        this.${parent.parentAlias} = ${parent.parentAlias};
+    }
+
+#end
+#foreach($subTable in $table.subTables)
+#set($tmp_subClassName = ${subTable.className})
+#set($tmp_subclassName = ${tmp_subClassName.substring(0,1).toLowerCase()} + ${tmp_subClassName.substring(1)})
+    public List<${tmp_subClassName}> get${tmp_subClassName}List()
+    {
+        return ${tmp_subclassName}List;
+    }
+
+    public void set${tmp_subClassName}List(List<${tmp_subClassName}> ${tmp_subclassName}List)
+    {
+        this.${tmp_subclassName}List = ${tmp_subclassName}List;
+    }
+
+#end
+    @Override
+    public String toString() {
+        return new ToStringBuilder(this,ToStringStyle.MULTI_LINE_STYLE)
+#foreach ($column in $columns)
+#if($column.javaField.length() > 2 && $column.javaField.substring(1,2).matches("[A-Z]"))
+#set($tmp_AttrName=$column.javaField)
+#else
+#set($tmp_AttrName=$column.javaField.substring(0,1).toUpperCase() + ${column.javaField.substring(1)})
+#end
+            .append("${column.javaField}", get${tmp_AttrName}())
+#end
+#foreach($subTable in $table.subTables)
+#set($tmp_subClassName = ${subTable.className})
+#set($tmp_subclassName = ${tmp_subClassName.substring(0,1).toLowerCase()} + ${tmp_subClassName.substring(1)})
+            .append("${tmp_subclassName}List", get${tmp_subClassName}List())
+#end
+            .toString();
+    }
+}
